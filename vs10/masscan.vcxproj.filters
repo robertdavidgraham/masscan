@@ -393,6 +393,9 @@
     <ClCompile Include="..\src\util-errormsg.c">
       <Filter>Source Files\util</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\util-extract.c">
+      <Filter>Source Files\util</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\util-safefunc.c">
       <Filter>Source Files\util</Filter>
     </ClCompile>
@@ -684,6 +687,9 @@
       <Filter>Source Files\util</Filter>
     </ClInclude>
     <ClInclude Include="..\src\util-errormsg.h">
+      <Filter>Source Files\util</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\util-extract.h">
       <Filter>Source Files\util</Filter>
     </ClInclude>
     <ClInclude Include="..\src\util-safefunc.h">
