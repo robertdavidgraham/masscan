@@ -10,6 +10,7 @@
 #include "main-ptrace.h"
 #include "util-safefunc.h"
 #include "stub-pcap.h"
+#include "stub-pcap-dlt.h"
 #include "stub-pfring.h"
 #include "pixie-timer.h"
 #include "main-globals.h"
@@ -613,8 +614,14 @@ rawsock_init_adapter(const char *adapter_name,
     adapter->is_vlan = is_vlan;
     adapter->vlan_id = vlan_id;
     
-    if (is_offline)
+    /* In offline mode, there is no real adapter to query for its
+     * data link type, so default to Ethernet. Otherwise, the zeroed
+     * structure leaves link_type==0 (DLT_NULL), which causes the
+     * packet templates to be built in a format that fails to parse. */
+    if (is_offline) {
+        adapter->link_type = PCAP_DLT_ETHERNET;
         return adapter;
+    }
 
     /*----------------------------------------------------------------
      * PORTABILITY: WINDOWS
