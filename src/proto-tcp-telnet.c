@@ -3,7 +3,6 @@
 #include "stack-tcp-api.h"
 #include "unusedparm.h"
 #include "masscan-app.h"
-#include "util-malloc.h"
 #include <ctype.h>
 #include <string.h>
 #include "util-safefunc.h"
@@ -242,11 +241,8 @@ telnet_parse(  const struct Banner1 *banner1,
                 reply[r_offset++] = (unsigned char)i;
             }
         }
-        if (r_offset) {
-            unsigned char *outbuf = MALLOC(r_offset);
-            memcpy(outbuf, reply, r_offset);
-            tcpapi_send(socket, outbuf, r_offset, TCP__copy);
-        }
+        if (r_offset)
+            tcpapi_send(socket, reply, r_offset, TCP__copy);
     }
     pstate->state = state;
 }
