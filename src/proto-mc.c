@@ -84,6 +84,7 @@ mc_parse(  const struct Banner1 *banner1,
                 mc->totalLen=mc->imgstart+(mc->totalLen-mc->imgend); // shrink length to subtract B64 image
                 banout_append(banout, PROTO_MC,mc->banmem,mc->totalLen); // print out banner minus image data
                 free(mc->banmem); // we dont need to keep track of this any more.
+                mc->banmem = NULL;
             }
         }
     }
@@ -112,10 +113,23 @@ mc_selftest(void)
 }
 
 /***************************************************************************
+ * Called when the connection is destroyed, which can happen before we've
+ * found the end of the image data.
+ ***************************************************************************/
+static void
+mc_cleanup(struct StreamState *pstate)
+{
+    struct MCSTUFF *mc = &pstate->sub.mc;
+    free(mc->banmem);
+    mc->banmem = NULL;
+}
+
+/***************************************************************************
  ***************************************************************************/
 struct ProtocolParserStream banner_mc = {
     "mc", 25565, 0, 0, 0,
     mc_selftest,
     mc_init,
     mc_parse,
+    mc_cleanup,
 };
