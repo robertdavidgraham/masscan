@@ -821,6 +821,12 @@ banner1_selftest()
             return 1;
         }
         
+        x = banner_ssh.selftest();
+        if (x) {
+            fprintf(stderr, "SSH banner: selftest failed\n");
+            return 1;
+        }
+
         x = banner_rdp.selftest();
         if (x) {
             fprintf(stderr, "RDP banner: selftest failed\n");

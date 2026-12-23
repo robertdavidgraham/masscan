@@ -119,6 +119,11 @@ telnet_parse(  const struct Banner1 *banner1,
 
     for (offset=0; offset<length; offset++) {
         int c = px[offset];
+
+        /* we've given up on this connection, possibly in a previous segment */
+        if (state == TELNET_INVALID)
+            break;
+
         banout_append_char(banout, PROTO_TELNET, c);
         switch (state) {
             case 0:
@@ -265,7 +270,8 @@ telnet_selftest_item(const char *input, const char *output)
     struct Banner1 *banner1;
     struct StreamState pstate[1];
     struct BannerOutput banout1[1];
-
+    struct BannerOutput banout2[1];
+    size_t i;
     int x;
     
     /*
@@ -294,6 +300,25 @@ telnet_selftest_item(const char *input, const char *output)
     x = banout_is_contains(banout1, PROTO_TELNET, output);
     if (x == 0)
         printf("telnet parser failure: %s\n", output);
+
+    /*
+     * Parse it again one byte at a time, which must give the same banner
+     */
+    banout_init(banout2);
+    memset(&pstate[0], 0, sizeof(pstate[0]));
+    for (i=0; i<strlen(input); i++)
+        telnet_parse(banner1, 0, pstate,
+                     (const unsigned char *)input + i, 1,
+                     banout2, 0);
+    if (banout_string_length(banout1, PROTO_TELNET) != banout_string_length(banout2, PROTO_TELNET)
+        || memcmp(banout_string(banout1, PROTO_TELNET),
+                  banout_string(banout2, PROTO_TELNET),
+                  banout_string_length(banout1, PROTO_TELNET)) != 0) {
+        printf("telnet parser failure: %s: one byte at a time\n", output);
+        x = 0;
+    }
+    banout_release(banout2);
+
     banner1_destroy(banner1);
     banout_release(banout1);
     
@@ -326,6 +351,8 @@ telnet_selftest(void)
             "\x36\x37\x30\x0d\x0a\x0d\x4c\x6f\x67\x69\x6e\x3a\x20",
             "F670\r\n\rLogin:"
         },
+        /* unknown command, after which we stop parsing */
+        {"login:\xff\x01 ignored", "login:"},
         {0,0}
     };
     size_t i;
