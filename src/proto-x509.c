@@ -1297,6 +1297,9 @@ spnego_decode(struct SpnegoDecode *spnego,
                 
                 ntlmssp_decode(&spnego->ntlmssp, px+i, new_max, banout);
                 
+                /* skip what was just decoded, minus one because of
+                 * auto-increment */
+                i += (unsigned)(new_max - 1);
                 x->stack.remainings[0] -= (unsigned short)(new_max - 1);
                 if (x->stack.remainings[0] == 0) {
                     if (spnego->ntlmssp.buf)
@@ -1365,6 +1368,12 @@ spnego_decode(struct SpnegoDecode *spnego,
                 ;
         }
     }
+
+    /*
+     * Save the state variable, for when the blob continues in the next
+     * segment
+     */
+    x->state = state;
 }
 
 
