@@ -73,6 +73,7 @@
 #include "proto-ssl.h"
 #include "proto-http.h"
 #include "proto-smb.h"
+#include "proto-mc.h"
 #include "proto-versioning.h"
 #include "output.h"
 #include "util-safefunc.h"
@@ -900,6 +901,9 @@ tcpcon_destroy_tcb(
     switch (tcb->banner1_state.app_proto) {
         case PROTO_SMB:
             banner_smb1.cleanup(&tcb->banner1_state);
+            break;
+        case PROTO_MC:
+            banner_mc.cleanup(&tcb->banner1_state);
             break;
     }
 

@@ -70,8 +70,8 @@ mc_parse(  const struct Banner1 *banner1,
     } else {
         mc->banmem = realloc(mc->banmem,mc->totalLen+length+1); // expand to add new memory for added paket
         memcpy(mc->banmem+mc->totalLen,px,length); // copy in new packet
-        mc->banmem[mc->totalLen] = 0; // add ending 0 for str
         mc->totalLen+=length;
+        mc->banmem[mc->totalLen] = 0; // add ending 0 for str
         if(!mc->imgstart) { // dont search again if we found start
             mc->imgstart = (size_t)memstr(mc->banmem,mc->totalLen,"data:image/png;base64");
             if(mc->imgstart)
@@ -84,6 +84,7 @@ mc_parse(  const struct Banner1 *banner1,
                 mc->totalLen=mc->imgstart+(mc->totalLen-mc->imgend); // shrink length to subtract B64 image
                 banout_append(banout, PROTO_MC,mc->banmem,mc->totalLen); // print out banner minus image data
                 free(mc->banmem); // we dont need to keep track of this any more.
+                mc->banmem = NULL;
             }
         }
     }
@@ -108,7 +109,48 @@ mc_init(struct Banner1 *banner1)
 static int
 mc_selftest(void)
 {
-    return 0;
+    /* A status reply split into segments, with the image in the middle */
+    static const char *segments[] = {
+        "{\"version\":{\"name\":\"1.20\"},",
+        "\"favicon\":\"data:image/png;base64,AAAAAAAA",
+        "AAAAAAAAAAAAAAAAAAAAAAAA\",\"players\":{",
+        "\"max\":20}}",
+        0
+    };
+    static const char expected[] =
+        "{\"version\":{\"name\":\"1.20\"},\"favicon\":\"\",\"players\":{\"max\":20}}";
+    struct StreamState pstate[1];
+    struct BannerOutput banout[1];
+    size_t i;
+    int x;
+
+    banout_init(banout);
+    memset(&pstate[0], 0, sizeof(pstate[0]));
+
+    for (i=0; segments[i]; i++)
+        mc_parse(0, 0, pstate,
+                 (const unsigned char *)segments[i], strlen(segments[i]),
+                 banout, 0);
+    x = banout_is_equal(banout, PROTO_MC, expected);
+    if (x == 0)
+        printf("minecraft parser failure\n");
+
+    banner_mc.cleanup(pstate);
+    banout_release(banout);
+
+    return x?0:1;
+}
+
+/***************************************************************************
+ * Called when the connection is destroyed, which can happen before we've
+ * found the end of the image data.
+ ***************************************************************************/
+static void
+mc_cleanup(struct StreamState *pstate)
+{
+    struct MCSTUFF *mc = &pstate->sub.mc;
+    free(mc->banmem);
+    mc->banmem = NULL;
 }
 
 /***************************************************************************
@@ -118,4 +160,5 @@ struct ProtocolParserStream banner_mc = {
     mc_selftest,
     mc_init,
     mc_parse,
+    mc_cleanup,
 };

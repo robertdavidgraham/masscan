@@ -4,6 +4,7 @@
 #include "masscan-app.h"
 #include "stack-tcp-api.h"
 #include <ctype.h>
+#include <string.h>
 
 #define PAYLOAD_BANNER  "SSH-2.0-OPENSSH_7.9\r\n"
 #define SIZE_BANNER 21
@@ -81,6 +82,10 @@ ssh_parse(  const struct Banner1 *banner1,
     UNUSEDPARM(banner1);
 
     for (i=0; i<length; i++) {
+        /* we've finished with this connection, possibly in a previous segment */
+        if (state == ERROR || state == 0xffffffff)
+            break;
+
         banout_append_char(banout, PROTO_SSH2, px[i]);
         switch (state) {
         case BANNER:
@@ -192,7 +197,35 @@ ssh_init(struct Banner1 *banner1)
 static int
 ssh_selftest(void)
 {
-    return 0;
+    /* An invalid character in the version line, after which we stop parsing */
+    static const char input[] = "SSH-2.0-test\x01 ignored\r\n";
+    static const char expected[] = "SSH-2.0-test\x01";
+    static const size_t length = sizeof(input) - 1;
+    size_t size;
+    int x = 1;
+
+    /* The banner must be the same no matter how the input is split into
+     * segments */
+    for (size=1; size<=length; size++) {
+        struct StreamState pstate[1];
+        struct BannerOutput banout[1];
+        size_t i;
+
+        banout_init(banout);
+        memset(&pstate[0], 0, sizeof(pstate[0]));
+        for (i=0; i<length; i+=size)
+            ssh_parse(0, 0, pstate,
+                      (const unsigned char *)input + i,
+                      (length - i < size) ? length - i : size,
+                      banout, 0);
+        if (!banout_is_equal(banout, PROTO_SSH2, expected)) {
+            printf("ssh parser failure: segment size %u\n", (unsigned)size);
+            x = 0;
+        }
+        banout_release(banout);
+    }
+
+    return x?0:1;
 }
 
 /***************************************************************************

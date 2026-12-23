@@ -351,15 +351,17 @@ smb1_parse_negotiate1(struct SMBSTUFF *smb, const unsigned char *px, size_t offs
     for (;offset<max; offset++)
     switch (state) {
         case D_NEGOT_CHALLENGE:
-            if (smb->parms.negotiate.ChallengeLength == 0) {
+            /* ChallengeLength itself mustn't change, because it's what selects
+             * this parser when the next segment arrives */
+            if (smb->hdr.smb1.byte_offset + (offset - original_offset)
+                    >= smb->parms.negotiate.ChallengeLength) {
                 if (smb->hdr.smb1.flags2 & 0x8000) {
                     state = D_NEGOT_DOMAINU1;
                 } else {
                     state = D_NEGOT_DOMAINA_PRE;
                 }
                 offset--;
-            } else
-                smb->parms.negotiate.ChallengeLength--;
+            }
             break;
         case D_NEGOT_DOMAINU1:
         case D_NEGOT_NAMEU1:
@@ -665,11 +667,9 @@ smb1_parse_setup2(struct SMBSTUFF *smb, const unsigned char *px, size_t offset, 
                 spnego_decode(&smb->spnego, px+offset, new_max-offset, banout);
                 
                 smb->parms.setup.BlobOffset += (uint16_t)(new_max-offset);
-                offset = new_max;
-                if (smb->parms.setup.BlobLength - smb->parms.setup.BlobOffset == 0) {
-                    offset--;
+                offset = new_max - 1; /* minus one because of auto-increment */
+                if (smb->parms.setup.BlobLength - smb->parms.setup.BlobOffset == 0)
                     state = D_PADDING;
-                }
             }
                 break;
             case D_PADDING:
@@ -1649,6 +1649,11 @@ smb_parse_smb(struct SMBSTUFF *smb, const unsigned char *px, size_t max, struct 
             break;
     }
 
+    /* If a sub-parser used up the segment before reaching the end of its
+     * field, then the auto-increment has taken us one byte too far */
+    if (i > max)
+        i = max;
+
     smb->nbt_length -= (unsigned)i;
     smb->nbt_state = state;
     return i;
@@ -1895,6 +1900,7 @@ smb_do_test(const char *substring, const unsigned char *packet_bytes, size_t len
     struct StreamState state[1];
     struct BannerOutput banout1[1];
     struct stack_handle_t socket = {0};
+    size_t size;
     int x;
     
     banner1 = banner1_create();
@@ -1911,6 +1917,33 @@ smb_do_test(const char *substring, const unsigned char *packet_bytes, size_t len
     x = banout_is_contains(banout1, PROTO_SMB, substring);
     if (x == 0)
         printf("smb parser failure: %s\n", substring);
+
+    /*
+     * The banner must be the same no matter how the response is split
+     * into segments, so parse it again using every segment size.
+     */
+    for (size=1; size<length; size++) {
+        struct BannerOutput banout2[1];
+        size_t i;
+
+        banout_init(banout2);
+        memset(&state[0], 0, sizeof(state[0]));
+        for (i=0; i<length; i+=size)
+            smb_parse_record(banner1, 0, state,
+                             packet_bytes + i,
+                             (length - i < size) ? length - i : size,
+                             banout2, &socket);
+        if (banout_string_length(banout1, PROTO_SMB) != banout_string_length(banout2, PROTO_SMB)
+            || memcmp(banout_string(banout1, PROTO_SMB),
+                      banout_string(banout2, PROTO_SMB),
+                      banout_string_length(banout1, PROTO_SMB)) != 0) {
+            printf("smb parser failure: %s: segment size %u\n", substring, (unsigned)size);
+            x = 0;
+        }
+        ntlmssp_cleanup(&state[0].sub.smb.spnego.ntlmssp);
+        banout_release(banout2);
+    }
+
     banner1_destroy(banner1);
     banout_release(banout1);
     
@@ -1995,7 +2028,7 @@ smb_selftest(void)
     /*****************************************************************************
      *****************************************************************************/
     {
-        static const unsigned char packet_bytes[] = {
+        static unsigned char packet_bytes[] = {
             0x00, 0x00, 0x00, 0x56, 0xff, 0x53, 0x4d, 0x42,
             0x72, 0x00, 0x00, 0x00, 0x00, 0x98, 0x45, 0x60,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -2009,6 +2042,11 @@ smb_selftest(void)
             0xb8, 0x53, 0x36, 0x35, 0x39, 0x43, 0x32, 0x37,
             0x44, 0x00
         };
+        x += smb_do_test("domain=S659C27D", packet_bytes, sizeof(packet_bytes));
+
+        /* The same, but claiming extended security as well as having a
+         * challenge */
+        packet_bytes[15] |= 0x08;
         x += smb_do_test("domain=S659C27D", packet_bytes, sizeof(packet_bytes));
     }
     
