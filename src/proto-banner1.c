@@ -827,6 +827,12 @@ banner1_selftest()
             return 1;
         }
 
+        x = banner_mc.selftest();
+        if (x) {
+            fprintf(stderr, "Minecraft banner: selftest failed\n");
+            return 1;
+        }
+
         if (x)
             goto failure;
         else
