@@ -23,6 +23,13 @@
 #if __NetBSD__
 #include <sys/time.h>
 #define pcap_timeval timeval
+#elif defined(__linux__)
+/* libpcap's struct pcap_pkthdr embeds the system struct timeval. On 32-bit
+ * Linux with 64-bit time_t (musl 1.2+, glibc with _TIME_BITS=64) that is a
+ * 16-byte struct, not two 32-bit longs; use the real system type so the
+ * layout matches the libpcap copy we load at runtime. */
+#include <sys/time.h>
+#define pcap_timeval timeval
 #elif __OpenBSD__
 #include <net/bpf.h>
 #define pcap_timeval bpf_timeval
