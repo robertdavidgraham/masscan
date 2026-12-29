@@ -105,13 +105,21 @@ _http_insert(unsigned char **r_hdr, size_t start, size_t end, size_t header_leng
 {
     size_t old_field_length = (end-start);
     size_t new_header_length = header_length + field_length - old_field_length;
-    unsigned char *hdr;
+    unsigned char *hdr = *r_hdr;
 
-    *r_hdr = REALLOC(*r_hdr, new_header_length + 1);
-    hdr = *r_hdr;
-    
-    /* Shrink/expand the field */
-    memmove(&hdr[start + field_length], &hdr[end], header_length - end + 1);
+    if (new_header_length > header_length) {
+        *r_hdr = REALLOC(*r_hdr, new_header_length + 1);
+        hdr = *r_hdr;
+
+        /* Shrink/expand the field */
+        memmove(&hdr[start + field_length], &hdr[end], header_length - end + 1);
+    } else {
+        /* Shrink/expand the field */
+        memmove(&hdr[start + field_length], &hdr[end], header_length - end + 1);
+
+        *r_hdr = REALLOC(*r_hdr, new_header_length + 1);
+        hdr = *r_hdr;
+    }
 
     /* Insert the new header at this location */
     memcpy(&hdr[start], field, field_length);
@@ -247,7 +255,7 @@ static size_t _next_field(const unsigned char *hdr, size_t offset, size_t hdr_le
         offset++;
 
     /* Remove newline too*/
-    if (offset > original_offset && isspace(hdr[offset-1]&0xFF))
+    if (offset > original_offset && offset < hdr_length && isspace(hdr[offset-1]&0xFF))
         offset++;
 
     return offset;
@@ -340,12 +348,22 @@ http_change_field(unsigned char **inout_header, size_t header_length,
     /* If we reached the end without finding proper termination, then add
      * it */
     if (offset == header_length) {
-        if (offset == 0 || hdr[offset-1] != '\n') {
-            if (hdr[offset-1] == '\r')
-                header_length = _http_append(&hdr, header_length, value_length+2, "\n");
-            else
-                header_length = _http_append(&hdr, header_length, value_length+2, "\r\n");
+        if (what == http_field_remove)
+            return header_length;
+        if (offset == 0 || hdr[offset-1] == '\n') {
+            header_length += _http_append(inout_header, header_length,
+                                    name_length + 2 + value_length + 2, "\r\n");
+        } else if (hdr[offset-1] == '\r') {
+            header_length += _http_append(inout_header, header_length,
+                                    name_length + 2 + value_length + 2, "\n\r\n");
+            offset++;
+        } else {
+            header_length += _http_append(inout_header, header_length,
+                                    name_length + 2 + value_length + 2, "\r\n\r\n");
+            offset += 2;
         }
+        hdr = *inout_header;
+        what = http_field_add;
     }
 
 
@@ -361,7 +379,7 @@ http_change_field(unsigned char **inout_header, size_t header_length,
         /* Replace existing field */
         memmove(&hdr[offset + name_length + 2 + value_length + 2],
                 &hdr[next_offset],
-                header_length - offset + 1);
+                header_length - next_offset + 1);
         header_length += (name_length + 2 + value_length + 2) - (next_offset - offset);
     } else {
         /* Add a new field onto the end */
@@ -789,11 +807,16 @@ http_selftest_config(void)
         {"GET / HTTP/1.0\r\nfoo: abcdef\r\nHost: xyz\r\n\r\n", "GET / HTTP/1.0\r\nfoo: bar\r\nHost: xyz\r\n\r\n"},
         {"GET / HTTP/1.0\r\nfoo: a\r\nHost: xyz\r\n\r\n", "GET / HTTP/1.0\r\nfoo: bar\r\nHost: xyz\r\n\r\n"},
         {"GET / HTTP/1.0\r\nHost: xyz\r\n\r\n", "GET / HTTP/1.0\r\nHost: xyz\r\nfoo: bar\r\n\r\n"},
+        {"", "foo: bar\r\n\r\n"},
+        {"GET / HTTP/1.0", "GET / HTTP/1.0\r\nfoo: bar\r\n\r\n"},
+        {"GET / HTTP/1.0\r", "GET / HTTP/1.0\r\nfoo: bar\r\n\r\n"},
+        {"GET / HTTP/1.0\r\nHost: xyz", "GET / HTTP/1.0\r\nHost: xyz\r\nfoo: bar\r\n\r\n"},
         {0,0}
     };
     static const struct {const char *from; const char *to;} removesamples[] = {
         {"GET / HTTP/1.0\r\nfoo: a\r\nHost: xyz\r\n\r\n",  "GET / HTTP/1.0\r\nHost: xyz\r\n\r\n"},
         {"GET / HTTP/1.0\r\nfooa: a\r\nHost: xyz\r\n\r\n", "GET / HTTP/1.0\r\nfooa: a\r\nHost: xyz\r\n\r\n"},
+        {"GET / HTTP/1.0", "GET / HTTP/1.0"},
         {0,0}
     };
     static const struct {const char *from; const char *to;} payloadsamples[] = {
@@ -812,7 +835,7 @@ http_selftest_config(void)
         /* Replace whatever URL is in the header with this new one */
         len2 = http_change_requestline(&x, len1, "/foo.html", ~(size_t)0, 1);
 
-        if (len2 != len3 && memcmp(urlsamples[i].to, x, len3) != 0) {
+        if (len2 != len3 || memcmp(urlsamples[i].to, x, len3) != 0) {
             fprintf(stderr, "[-] HTTP.selftest: config URL sample #%u\n", (unsigned)i);
             return 1;
         }
@@ -827,7 +850,7 @@ http_selftest_config(void)
         
         len2 = http_change_requestline(&x, len1, "POST", ~(size_t)0, 0);
 
-        if (len2 != len3 && memcmp(methodsamples[i].to, x, len3) != 0) {
+        if (len2 != len3 || memcmp(methodsamples[i].to, x, len3) != 0) {
             fprintf(stderr, "[-] HTTP.selftest: config method sample #%u\n", (unsigned)i);
             return 1;
         }
@@ -842,7 +865,7 @@ http_selftest_config(void)
         
         len2 = http_change_requestline(&x, len1, "HTTP/1.1", ~(size_t)0, 2);
 
-        if (len2 != len3 && memcmp(versionsamples[i].to, x, len3) != 0) {
+        if (len2 != len3 || memcmp(versionsamples[i].to, x, len3) != 0) {
             fprintf(stderr, "[-] HTTP.selftest: config version sample #%u\n", (unsigned)i);
             return 1;
         }
@@ -857,7 +880,7 @@ http_selftest_config(void)
         
         len2 = http_change_requestline(&x, len1, "foo", ~(size_t)0, 3);
 
-        if (len2 != len3 && memcmp(payloadsamples[i].to, x, len3) != 0) {
+        if (len2 != len3 || memcmp(payloadsamples[i].to, x, len3) != 0) {
             fprintf(stderr, "[-] HTTP.selftest: config payload sample #%u\n", (unsigned)i);
             return 1;
         }
