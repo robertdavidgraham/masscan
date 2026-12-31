@@ -17,7 +17,7 @@ trim(char *line, size_t sizeof_line)
 
     while (isspace(*line & 0xFF))
         memmove(line, line+1, sizeof_line--);
-    while (isspace(line[sizeof_line-1] & 0xFF))
+    while (*line && isspace(line[sizeof_line-1] & 0xFF))
         line[--sizeof_line] = '\0';
 }
 
@@ -285,6 +285,12 @@ templ_nmap_selftest(void)
     buf_length = 0;
     parse_c_string(buf, &buf_length, sizeof(buf), "\"\\t\\n\\r\\x1f\\123\"");
     if (memcmp(buf, "\t\n\r\x1f\123", 5) != 0)
+        return 1;
+
+    /* trimming a blank line must not touch the byte in front of it */
+    memcpy(buf, " \n", 3);
+    trim((char*)buf + 1, 2);
+    if (buf[0] != ' ' || buf[1] != '\0')
         return 1;
     return 0;
 
