@@ -96,8 +96,8 @@ range_first_cidr(const struct Range range, unsigned *prefix_bits) {
 
     /* Count the number of trailing/suffix zeros, which may be range
      * from none (0) to 32 (all bits are 0) */
-    for (zbits = 0; zbits <= 32; zbits++) {
-        if ((range.begin & (1<<zbits)) != 0)
+    for (zbits = 0; zbits < 31; zbits++) {
+        if ((range.begin & (1u<<zbits)) != 0)
             break;
     }
 
@@ -155,6 +155,7 @@ selftest_range_first_cidr(void) {
         {{0x0A0000c0, 0x0A0000Fe}, {0x0A0000c0, 0x0A0000df}, 27},
         {{0x0A0000c1, 0x0A0000Fe}, {0x0A0000c1, 0x0A0000c1}, 32},
         {{0x0A0000fe, 0x0A0000Fe}, {0x0A0000fe, 0x0A0000fe}, 32},
+        {{0x00000000, 0x000000ff}, {0x00000000, 0x000000ff}, 24},
         {{0,0}, {0,0}}
     };
     size_t i;
